@@ -40,7 +40,7 @@ if prompt := st.chat_input("Apna career sawal yahan likhein..."):
     with st.chat_message("assistant"):
         try:
             response = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model="gemini-3.5-flash-lite",
                 contents=f"{SYSTEM_PROMPT}\n\nUser: {prompt}"
             )
             reply = response.text
