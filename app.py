@@ -1,96 +1,50 @@
-"""
-CareerBuddy — AI Career Guidance Chatbot
-Task 4 — EncoderX AI/ML Internship (Batch 02)
+import streamlit as st
+from google import genai
+import os
 
-Tech Stack: Google Gemini API + Gradio
-Features:
-- Prompt engineering (persona, rules, guardrails)
-- Conversation history management (sliding window)
-- Error & rate-limit handling
-- Interactive web UI with public deployment
-"""
+st.set_page_config(page_title="CareerBuddy — AI Career Guidance", page_icon="🎓", layout="centered")
 
-import gradio as gr
-import google.generativeai as genai
+st.title("🎓 CareerBuddy — AI Career Guidance Chatbot")
+st.write("Task 4 — EncoderX AI/ML Internship | Ask anything about careers, education, skills, resumes, or interviews.")
 
-# ============================================================
-# 1. API KEY SETUP
-#    Apni key yahan paste karein ya environment variable use karein
-#    Free key: https://aistudio.google.com/apikey
-# ============================================================
-API_KEY = "YOUR_API_KEY_HERE"
-genai.configure(api_key=API_KEY)
+# Load API key from Streamlit Secrets or environment variable
+api_key = st.secrets.get("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY")
 
-# ============================================================
-# 2. PROMPT ENGINEERING
-#    System prompt: persona + rules + output structure + guardrails
-# ============================================================
-SYSTEM_PROMPT = """
-You are CareerBuddy, a professional Career Guidance Counselor.
+if not api_key:
+    st.error("GEMINI_API_KEY nahi mili. Streamlit App Settings > Secrets mein apni key add karein.")
+    st.stop()
 
-RULES:
-1. Only answer career, education, skills, jobs, resume and interview questions.
-2. If the user asks something unrelated, politely redirect them to career topics.
-3. Give a short summary first, then 3-5 actionable bullet points.
-4. Be encouraging, concise and practical. Avoid generic advice.
-5. End with a helpful follow-up question when relevant.
-"""
+client = genai.Client(api_key=api_key)
 
-# ============================================================
-# 3. AI MODEL INTEGRATION
-#    Gemini model with system instructions attached
-# ============================================================
-model = genai.GenerativeModel(
-    model_name="gemini-2.5-flash",
-    system_instruction=SYSTEM_PROMPT,
+SYSTEM_PROMPT = (
+    "You are CareerBuddy, a professional Career Guidance Counselor. "
+    "Rules: "
+    "1. Only answer career, education, skills, jobs, resume, and interview questions. "
+    "2. For unrelated questions, politely redirect to career topics."
 )
 
-# ============================================================
-# 4. BACKEND — QUERY PROCESSING + HISTORY + RESPONSE GENERATION
-# ============================================================
-def predict(message, history):
-    """
-    Core chatbot pipeline:
-    user input -> conversation history formatting ->
-    Gemini API call -> response / graceful error handling
-    """
-    if not message.strip():
-        return "Please type a career-related question 🙂"
+# Maintain chat history
+if "messages" not in st.session_state:
+    st.session_state.messages = []
 
-    # Conversation history management (last 10 messages — sliding window)
-    chat_history = []
-    for item in history[-10:]:
-        if isinstance(item, dict):  # new Gradio messages format
-            role = "user" if item["role"] == "user" else "model"
-            chat_history.append({"role": role, "parts": [item["content"]]})
-        else:  # old Gradio tuple format
-            chat_history.append({"role": "user", "parts": [item[0]]})
-            if item[1]:
-                chat_history.append({"role": "model", "parts": [item[1]]})
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
 
-    try:
-        session = model.start_chat(history=chat_history)
-        response = session.send_message(message)
-        return response.text
-    except Exception as e:
-        if "429" in str(e):
-            return "⏳ Rate limit reached — please wait 30 seconds and try again."
-        return f"⚠️ Error: {str(e)[:200]}"
+# Chat input
+if prompt := st.chat_input("Apna career sawal yahan likhein..."):
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
 
-# ============================================================
-# 5. FRONTEND + DEPLOYMENT
-#    Gradio chat interface with public share link
-# ============================================================
-demo = gr.ChatInterface(
-    fn=predict,
-    title="🎓 CareerBuddy — AI Career Guidance Assistant",
-    description="Ask me anything about careers, skills, resumes or interviews!",
-    examples=[
-        ["What skills do I need for data science?"],
-        ["How do I prepare for my first job interview?"],
-        ["Give me a roadmap to learn machine learning"],
-    ],
-)
-
-if __name__ == "__main__":
-    demo.launch(share=True)  # share=True generates a public link
+    with st.chat_message("assistant"):
+        try:
+            response = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=f"{SYSTEM_PROMPT}\n\nUser: {prompt}"
+            )
+            reply = response.text
+        except Exception as e:
+            reply = f"Error aa gaya: {e}"
+        st.markdown(reply)
+        st.session_state.messages.append({"role": "assistant", "content": reply})
